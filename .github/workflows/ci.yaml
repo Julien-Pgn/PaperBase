@@ -20,9 +20,9 @@ jobs:
           activate-environment: true
           enable-cache: true
 
-      # pandas is not in pyproject: the NGC container provides it, the CI runner does not.
+      # pandas and httpx are not in pyproject: the NGC container provides them, the CI runner does not.
       - name: Install package + dev deps
-        run: uv pip install -e ".[dev]" duckdb chandra-ocr pandas
+        run: uv pip install -e ".[dev]" duckdb chandra-ocr pandas httpx
 
       - name: Lint (ruff)
         run: ruff check src tests scripts

@@ -11,7 +11,9 @@ Repo: github.com/Julien-Pgn/PaperBase
 (7 permanent arXiv 404s). See full close-out in Decisions log.
 ✅ Sprint 1 Phase 0 complete (2026-11-29): audit (`docs/AUDIT.md`), versioned DuckDB migrations
 (`src/paperbase/db/`), repo map (`REPO.md`), Sprint 1 plan (`ROADMAP.md`).
-▶️ Next: Sprint 1 Phase 1 — contract, config, service skeleton, FastAPI. The Sprint 1 plan in
+✅ Sprint 1 Phase 1 complete (2026-11-29): contract v0.2, config, `PaperbaseService`
+(health / get_paper / search_papers), FastAPI on :8100, smoke-tested on the real DB.
+▶️ Next: Sprint 1 Phase 2 — corpus selection (6 sub-topic queries + quotas). The Sprint 1 plan in
 `ROADMAP.md` and the 2026-11-29 decisions below replace the old Phase 4/5/6 plan.
 
 ## Environment
@@ -281,6 +283,48 @@ questions are drafted by the agent with exact quotes and validated one by one by
   The previous run's rows were overwritten.
 - The rubric excludes "vector quantization", which may wrongly reject codebook-based LLM weight
   quantization (AQLM, QuIP#). Revisit if the canary list shows it.
+
+### Sprint 1 — Phase 1: contract, config, service, API (2026-11-29)
+
+- CONTRACT v0.2 (approved by Jul): rule 2 = cache -> arXiv HTML (arxiv.org/html, then ar5iv) ->
+  offline OCR; no PyMuPDF text extraction. Copy `docs/CONTRACT.md` into CoursePilot.
+  `src/paperbase/contract.py` is the verbatim §2 block; `tests/test_contract.py` fails on drift,
+  and ruff skips formatting/F401/I001 on that file only.
+- `config.py`: pydantic-settings, `PAPERBASE_` prefix, no `.env` file read.
+- `service.py`: `PaperbaseService` holds one DuckDB connection, the BGE-M3 encoder and the
+  abstract embeddings in RAM (`AbstractCorpus`); a `threading.Lock` serializes calls because
+  FastAPI runs sync routes in a thread pool and neither a DuckDB connection nor the GPU model may
+  be used by two threads at once. Filters (categories = any category of the paper, dates
+  inclusive on `submitted_date`) are applied in SQL first, then dense/sparse/RRF run on the
+  surviving rows only. `version` = latest version in the Kaggle snapshot (`v{version_count}`);
+  `fulltext_status` = `available` iff `paper_local.ocr_done`, until `document_index_state` exists.
+  `ensure_fulltext` / `retrieve_chunks` raise `NotImplementedError` (HTTP 501).
+- `api.py`: `create_app(service_factory)` (no module-level app; run with `uvicorn --factory`).
+  Locked DuckDB at startup -> every route answers 503 until restart (API and batch jobs never run
+  together). Unhandled errors -> 500 JSON `{"detail": ...}`. `/papers/{arxiv_id:path}` because
+  pre-2007 ids contain a slash. `./run_container.sh api` starts it.
+- Paper metadata query: CTEs restrict `paper_authors` (14.7M rows) to the wanted ids first;
+  ~30 ms for 1 paper, ~130 ms for 200 (a correlated subquery took ~1 s).
+- Deps: `fastapi`, `uvicorn` added (not NGC-provided; fastapi bumps starlette 1.3.1 -> 1.10.0,
+  also not NGC). Image must be rebuilt. CI installs `httpx` for `TestClient`.
+
+**Measured on the real DB (RTX 5070 Ti):** startup 94 s (abstract embeddings), API process RSS
+16.5 GB (421k sparse dicts dominate), `search_papers` 1.4-1.9 s over 421k abstracts (first call
+pays the lazy move of BGE-M3 to GPU; query encoding itself is 9 ms, the Python sparse loop
+dominates), 0.46 s with category+date filters, `get_paper` 57 ms. 80 tests green, no GPU/network.
+
+**Author bug found and fixed (2026-11-29):** the Phase 1 build stored names as "Last First"
+(Kaggle `authors_parsed` order, affiliation glued on as a 4th part) and took `position` from
+`ROW_NUMBER() OVER (PARTITION BY id)` without `ORDER BY`, which SQL does not tie to list order:
+415,638 papers had misplaced authors (3.08M of 14.3M positions). New
+`paperbase.ingestion.authors.rebuild_authors` rebuilds both tables in one transaction from a
+Kaggle snapshot: position = list index (`generate_subscripts`), name = "First Last Suffix",
+affiliation dropped, most frequent spelling per normalized name (`mode`, keeps accents). It refuses
+a snapshot that misses papers of `papers` (the local 2026-04-25 file missed 85,189), so a fresh
+snapshot (Kaggle version 314) was downloaded to `data/raw/kagglehub/`. Run on the real DB in
+2 min 16 s; verified 14,768,032 positions against the snapshot, 0 misplaced; no paper without
+authors. Authors 2.39M -> 1.99M distinct (affiliations no longer split identities). Any future
+re-ingestion must use this module, not `notebooks/db_build.ipynb`, which still has the bug.
 
 ### Phase 4 — Chunking + vector store: next steps (planned 2026-07-24, superseded 2026-11-29 by Sprint 1)
 

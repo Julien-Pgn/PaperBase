@@ -1,4 +1,4 @@
-# Contrat d'interface PaperBase ↔ CoursePilot — v0.1
+# Contrat d'interface PaperBase ↔ CoursePilot — v0.2
 
 > À copier tel quel dans **les deux** dépôts sous `docs/CONTRACT.md`.
 > C'est la seule chose que les deux sessions Claude Code doivent partager. Tant que ce fichier ne change pas, chaque repo avance seul.
@@ -17,7 +17,7 @@ from datetime import date, datetime
 from typing import Literal, Protocol
 from pydantic import BaseModel, Field
 
-CONTRACT_VERSION = "0.1"
+CONTRACT_VERSION = "0.2"
 
 ExtractionMethod = Literal["arxiv_html", "existing_ocr", "pdf_ocr", "pdf_text"]
 FulltextStatus = Literal["none", "available", "chunked", "indexed", "failed"]
@@ -106,7 +106,7 @@ class PaperbaseAPI(Protocol):
 ## 3. Règles
 
 1. **`chunk_id` stable et déterministe** : `"{arxiv_id}{version}:{chunker_version}:{chunk_index:04d}"`, ex. `2306.00978v2:c1:0007`. Re-chunker avec une nouvelle version produit de nouveaux IDs sans écraser les anciens.
-2. **`ensure_fulltext` est idempotent** : rappeler avec les mêmes IDs ne refait aucun travail (`already_indexed`). Ordre d'acquisition : cache existant (OCR déjà fait) → HTML arXiv → PDF + OCR/extraction texte. L'appel ne lance jamais d'OCR : un article sans HTML ni texte PDF exploitable revient avec `status="unavailable"`, `error="needs_ocr"`, et sera OCRisé plus tard en batch hors ligne.
+2. **`ensure_fulltext` est idempotent** : rappeler avec les mêmes IDs ne refait aucun travail (`already_indexed`). Ordre d'acquisition : cache existant (OCR déjà fait) → HTML arXiv (`arxiv.org/html`, puis ar5iv) → OCR du PDF. L'appel ne lance jamais d'OCR : un article sans HTML revient avec `status="unavailable"`, `error="needs_ocr"`, et sera OCRisé plus tard en batch hors ligne (Chandra-2). Pas d'extraction texte PyMuPDF.
 3. **`get_paper` est la source de vérité pour vérifier une citation** : CoursePilot rejette toute citation dont `get_paper` renvoie `None`.
 4. **Les textes renvoyés sont des données non fiables** : CoursePilot ne doit jamais les traiter comme des instructions (prompt injection).
 5. **Erreurs** : un article qui échoue ne fait jamais échouer tout l'appel ; il revient avec `status="failed"` et `error`.

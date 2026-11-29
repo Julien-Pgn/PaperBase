@@ -25,6 +25,10 @@ dependencies = [
     # HTTP retries & robust API clients
     "tenacity",
 
+    # HTTP API (docs/CONTRACT.md section 4)
+    "fastapi",
+    "uvicorn",
+
     # arXiv
     "arxiv",
     "feedparser",
@@ -121,6 +125,13 @@ target-version = "py312"
 [tool.ruff.lint]
 select = ["E", "F", "W", "I", "UP", "B", "SIM", "RUF"]
 ignore = ["E501"]
+
+# contract.py is a verbatim copy of docs/CONTRACT.md section 2 (checked by tests/test_contract.py).
+[tool.ruff.lint.per-file-ignores]
+"src/paperbase/contract.py" = ["F401", "I001"]
+
+[tool.ruff.format]
+exclude = ["src/paperbase/contract.py"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

@@ -7,8 +7,9 @@
 #                                        (add --gpus all right after exec for GPU access)
 #   jupyter                       start JupyterLab on http://localhost:8888 (detached)
 #   streamlit                     start Streamlit demo on http://localhost:8501 (detached)
-#   stop <jupyter|streamlit>      stop and remove a daemon
-#   logs <jupyter|streamlit>      follow logs from a daemon
+#   api                           start the PaperBase HTTP API on http://localhost:8100 (detached)
+#   stop <jupyter|streamlit|api>  stop and remove a daemon
+#   logs <jupyter|streamlit|api>  follow logs from a daemon
 #   build                         rebuild the dev image
 #   help                          show this message
 
@@ -131,6 +132,21 @@ case "$mode" in
         echo "Stop with: ./run_container.sh stop streamlit"
         ;;
 
+    # "api" starts the PaperBase HTTP API (docs/CONTRACT.md) in detached mode on port 8100. It owns the DuckDB file while it runs: stop it before any batch script (embedding, OCR). It needs ~90 s to load the abstract embeddings before it answers.
+    api)
+        docker rm -f paperbase-api >/dev/null 2>&1 || true
+        docker run -d --name paperbase-api \
+            --gpus all \
+            "${COMMON_FLAGS[@]}" \
+            -p 127.0.0.1:8100:8100 \
+            "$IMAGE" \
+            uvicorn --factory paperbase.api:create_app --host 0.0.0.0 --port 8100
+        echo "PaperBase API starting on http://localhost:8100 (~90 s to load embeddings)."
+        echo "Check readiness: curl http://localhost:8100/health"
+        echo "Stop with:       ./run_container.sh stop api"
+        echo "Logs with:       ./run_container.sh logs api"
+        ;;
+
     # "stop" allows you to stop and remove a detached container by name, e.g. "./run_container.sh stop jupyter" or "./run_container.sh stop streamlit"
     stop)
         target="${2:-}"
@@ -159,7 +175,7 @@ case "$mode" in
         ;;
 
     help|-h|--help)
-        sed -n '2,12p' "$0"
+        sed -n '2,13p' "$0"
         ;;
 
     # Catch-all for unknown modes - prints an error message and usage instructions
