@@ -95,11 +95,6 @@ rag = [
     "chromadb",
     "rank-bm25",
     "ragas",
-    "llama-index-core",
-    "llama-index-vector-stores-qdrant",
-    "llama-index-llms-ollama",
-    "llama-index-embeddings-huggingface",
-    "llama-index-postprocessor-flag-embedding-reranker",
 ]
 
 demo = [
