@@ -154,3 +154,20 @@ in a second Qdrant collection if it is too slow. Query encoder device configurab
 
 **D8 Contract file.** Move `CONTRACT.md` to `docs/CONTRACT.md` and remove the `.gitignore` entry
 (otherwise the contract is never versioned).
+
+## 6. Outcome (validated by Jul, 2026-11-29)
+
+| # | Outcome |
+|---|---|
+| D1 | Rename done. `scirex:dev` / `scirex-net` can be deleted (the in-flight job finished). |
+| D2 | Done: `src/paperbase/db/migrations/001_baseline.sql` + `paperbase.db.migrate`, verified identical to the live schema. |
+| D3 | Accepted: Qdrant in Docker on `paperbase-net`. |
+| D4 | Accepted: client-side RRF. |
+| D5 | Replaced: Sprint 1 corpus = 100 curated quantization papers (multi-query + quotas), not the 2,137 OCR'd papers. |
+| D6 | Resolved by HTML-first acquisition: the arXiv HTML URL carries the version; `None` only when unknown. No contract change. |
+| D7 | Accepted: in-RAM abstract search in Phase 1, revisit if too slow. |
+| D8 | Done by Jul. |
+| Extra | OCR is only a fallback for papers with neither arXiv HTML nor ar5iv. LlamaIndex removed. LangChain/LangGraph belong to CoursePilot. |
+
+Finding corrected after the audit: the 870 -> 1,461 jump in `topic_subset` comes from the sparse
+key fix (`cd4ad6b`, first truly hybrid run), not from an environment change.

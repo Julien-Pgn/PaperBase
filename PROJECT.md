@@ -1,6 +1,6 @@
 # PROJECT.md — PaperBase working state
 
-Last updated: 2026-07-24
+Last updated: 2026-11-29
 Repo: github.com/Julien-Pgn/PaperBase
 
 ## Current phase
@@ -9,8 +9,10 @@ Repo: github.com/Julien-Pgn/PaperBase
 ✅ Phase 3.5 complete (2026-07-24) — topic retrieval built and run end-to-end for "quantization":
 870 papers confirmed relevant (hybrid search + local LLM classifier), 863 fetched and OCR'd
 (7 permanent arXiv 404s). See full close-out in Decisions log.
-▶️ Next: Phase 4 (chunking + vector store) then Phase 5 (agent layer) — together, a working
-local RAG system over this corpus.
+✅ Sprint 1 Phase 0 complete (2026-11-29): audit (`docs/AUDIT.md`), versioned DuckDB migrations
+(`src/paperbase/db/`), repo map (`REPO.md`), Sprint 1 plan (`ROADMAP.md`).
+▶️ Next: Sprint 1 Phase 1 — contract, config, service skeleton, FastAPI. The Sprint 1 plan in
+`ROADMAP.md` and the 2026-11-29 decisions below replace the old Phase 4/5/6 plan.
 
 ## Environment
 - Base image: `nvcr.io/nvidia/pytorch:26.01-py3` (Python 3.12.3, PyTorch 2.10.0a NV-patched, CUDA 13.1, sm_120 supported)
@@ -216,7 +218,71 @@ label; fine for a single active topic, but worth remembering before assuming "la
 is done.** This corpus (plus the original ~900-paper benchmark set from Phase 3) is what Phase 4
 chunking will consume.
 
-### Phase 4 — Chunking + vector store: next steps (not started — planned 2026-07-24)
+### Sprint 1 — Phase 0 decisions (2026-11-29)
+
+**Context:** PaperBase becomes the knowledge engine of the "Autonomous Scientific Research
+Assistant" project; CoursePilot (separate repo) is the agent layer and consumes PaperBase only
+through `docs/CONTRACT.md` (v0.1). Full audit: `docs/AUDIT.md`. Plan: `ROADMAP.md` Sprint 1.
+
+**Cancelled / superseded:**
+- 2026-04-29 "Skipped FastAPI (Streamlit is sufficient)" -> cancelled. PaperBase exposes a FastAPI
+  HTTP API on port 8100 with the routes of CONTRACT §4; the server owns the single DuckDB
+  connection (DuckDB allows one read-write process, and other processes cannot even open it
+  read-only meanwhile — observed during the audit).
+- Local LLM agent inside PaperBase (old Phase 5) -> moved to CoursePilot, with LangChain/LangGraph.
+  PaperBase has no agent and no generation LLM.
+- Old Phase 4 order (golden set -> chunker -> chunks -> Qdrant -> embed -> eval) and the old Phase 6
+  digest/MCP -> replaced by the Sprint 1 phases; digest/MCP parked.
+- Phase 4 corpus "any paper with `ocr_done = TRUE`" (2026-07-24) -> replaced by a curated
+  100-paper corpus (below). The 2,137 already OCR'd papers are not the Sprint 1 corpus (most are
+  off-topic benchmark/genai papers).
+
+**Decided:**
+- Schema as code: numbered SQL files in `src/paperbase/db/migrations/`, applied once each by
+  `paperbase.db.migrate`, recorded in `schema_migrations`. `001_baseline.sql` was captured from the
+  live DB (verified identical columns/constraints), not from `notebooks/db_build.ipynb`, which stays
+  as exploration history. Never edit an applied migration; add a new file.
+- Qdrant as a Docker service on `paperbase-net` (not `scirex-net`), same shape as `run_vllm.sh`.
+  Payload stays minimal (2026-06-10 decision confirmed): the service hydrates metadata from DuckDB.
+  Chosen over DuckDB `vss` (dense only, experimental index persistence) and over plain numpy
+  brute force (would fit ~2-3k chunks easily, but no native sparse, all vectors in API RAM, poor
+  incremental growth).
+- Fusion: client-side RRF (rank-list variant of `rrf_fuse`, configurable `k`), so dense, sparse and
+  hybrid are evaluated from the same two Qdrant calls.
+- Full-text acquisition: `arxiv.org/html/{id}{version}` (gives the version) -> ar5iv (older papers,
+  same LaTeXML converter) -> else `needs_ocr`, processed by Chandra-2 in offline batch mode only.
+  The API never starts vLLM. `version=None` only when truly unknown.
+- LlamaIndex removed from `pyproject.toml` (redundant with LangChain, which is CoursePilot's).
+- Git: the agent never commits; it hands Jul the commands.
+
+**Corpus selection (Sprint 1 Phase 2):** a single query ranks by similarity to its *wording*, not
+by importance. The old query ("quantization of neural network weights for efficient inference")
+uses 2018-era CNN vocabulary: 85 of its top 100 relevant papers predate Dec 2023, GPTQ/AWQ/
+SmoothQuant rank 648/792/950, and LLM.int8(), QLoRA, QuaRot, BitNet, "The Era of 1-bit LLMs" are
+outside the top 5000 although embedded (vocabulary mismatch). Fix: 6 sub-topic queries, written
+like abstract sentences, top 1000 each, union, LLM verdict reused when it already exists in
+`topic_subset` (one classification per paper, not per query), then quotas per sub-topic (~17 each)
+to guarantee coverage rather than global RRF (which rewards consensus and can drop niche topics).
+1. Integer quantization of convolutional neural networks for efficient inference on edge hardware
+2. Post-training weight-only quantization of large language models to 4-bit or 3-bit with minimal accuracy loss
+3. Quantizing both weights and activations of large language models to 8-bit or 4-bit by handling activation outliers with smoothing or rotations
+4. Quantization of the key-value cache to reduce memory in long-context large language model inference
+5. Training binary, ternary or 1-bit neural networks and large language models with quantization-aware training
+6. Parameter-efficient fine-tuning of quantized large language models with low-rank adapters
+
+Check: a canary list of ~15 well-known papers spread across the sub-topics (looked up by title in DuckDB, never by
+guessed id) measures recall of the selection; it is a sanity check, not golden data. Jul is not a
+quantization expert: the tool's purpose is to build a reliable corpus to learn a topic, so golden
+questions are drafted by the agent with exact quotes and validated one by one by Jul.
+
+**Known issues carried into Sprint 1:**
+- The 2026-11-18 `search_topic.py` rerun is the first truly hybrid run (sparse key fix `cd4ad6b`);
+  it raised verdict=TRUE from 870 to 1,461 because the candidate set changed (decoding is greedy).
+  The previous run's rows were overwritten.
+- The rubric excludes "vector quantization", which may wrongly reject codebook-based LLM weight
+  quantization (AQLM, QuIP#). Revisit if the canary list shows it.
+
+### Phase 4 — Chunking + vector store: next steps (planned 2026-07-24, superseded 2026-11-29 by Sprint 1)
 
 **Prerequisite corpus:** any paper with `paper_local.ocr_done = TRUE` — **not** gated on having a
 `topic_subset` row. The original ~900-paper Phase 3 benchmark corpus predates topic tracking
@@ -272,7 +338,7 @@ entry" — this is that):**
 8. **Timebox a chunking ablation to 1 day** (per the locked scope) — if time allows, try 1-2
    alternate chunk sizes/overlaps against the same golden set, but don't let this expand past a day.
 
-### Phase 5 — Agent layer (after Phase 4): preview, not detailed yet
+### Phase 5 — Agent layer (after Phase 4): preview, not detailed yet (moved to CoursePilot 2026-11-29)
 LLM with tools over both stores — `sql_query` (DuckDB), `vector_search` (Qdrant, hybrid + reranker),
 `get_paper` (full markdown), `get_repo` (GitHub URLs already extracted in Phase 1). Local generation
 via Ollama or vLLM. Worth reusing rather than re-validating from scratch: Qwen2.5-7B-Instruct (int8
@@ -280,7 +346,7 @@ via torchao) is already confirmed to fit comfortably on the RTX 5070 Ti from Pha
 work — a strong default candidate for the agent's LLM backbone too. RAGAS for end-to-end eval. Revisit
 and flesh this out once Phase 4 is actually done — no point over-planning it now.
 
-## Project scope (locked) — v2, 2026-06-10
+## Project scope (locked) — v2, 2026-06-10 (superseded 2026-11-29 by the Sprint 1 plan in ROADMAP.md)
  
 Replan after external review: cut to the critical path that delivers the actual
 goal (a queryable scientific knowledge base with an intelligence layer).
