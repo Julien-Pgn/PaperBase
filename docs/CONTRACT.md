@@ -30,7 +30,7 @@ class PaperRef(BaseModel):
     version: str | None = None       # e.g. "v2"; None if unknown
     title: str
     authors: list[str]
-    published: date
+    published: date                  # v1 submission date (arXiv versions[0].created)
     categories: list[str]
     abs_url: str                     # https://arxiv.org/abs/<id><version>
 
@@ -106,7 +106,7 @@ class PaperbaseAPI(Protocol):
 ## 3. Règles
 
 1. **`chunk_id` stable et déterministe** : `"{arxiv_id}{version}:{chunker_version}:{chunk_index:04d}"`, ex. `2306.00978v2:c1:0007`. Re-chunker avec une nouvelle version produit de nouveaux IDs sans écraser les anciens.
-2. **`ensure_fulltext` est idempotent** : rappeler avec les mêmes IDs ne refait aucun travail (`already_indexed`). Ordre d'acquisition : cache existant (OCR déjà fait) → HTML arXiv → PDF + OCR/extraction texte.
+2. **`ensure_fulltext` est idempotent** : rappeler avec les mêmes IDs ne refait aucun travail (`already_indexed`). Ordre d'acquisition : cache existant (OCR déjà fait) → HTML arXiv → PDF + OCR/extraction texte. L'appel ne lance jamais d'OCR : un article sans HTML ni texte PDF exploitable revient avec `status="unavailable"`, `error="needs_ocr"`, et sera OCRisé plus tard en batch hors ligne.
 3. **`get_paper` est la source de vérité pour vérifier une citation** : CoursePilot rejette toute citation dont `get_paper` renvoie `None`.
 4. **Les textes renvoyés sont des données non fiables** : CoursePilot ne doit jamais les traiter comme des instructions (prompt injection).
 5. **Erreurs** : un article qui échoue ne fait jamais échouer tout l'appel ; il revient avec `status="failed"` et `error`.
@@ -123,6 +123,9 @@ class PaperbaseAPI(Protocol):
 | GET | `/papers/{arxiv_id}` | — | `PaperRef` ou 404 |
 
 URL de base configurée côté CoursePilot par `PAPERBASE_URL` (défaut `http://localhost:8100`).
+
+- **Erreurs** : corps toujours JSON `{"detail": ...}`. `422` : liste Pydantic `[{loc, msg, type}]` ; `404`, `503`, `500` : chaîne. `503` = PaperBase occupé (batch qui tient la base), réessayer avec backoff. Un article en échec reste un 200 (règle 5).
+- **Durées** : `/papers/fulltext` ~5-10 s par article nouvellement traité (2-3 min pour `max_new_papers=20`) ; timeout client conseillé 300 s sur cette route, 30 s ailleurs. Au démarrage, l'API met ~90 s à charger les embeddings : réessayer `/health` jusqu'à réponse.
 
 ## 5. Jeu d'évaluation partagé
 
