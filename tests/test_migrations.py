@@ -56,3 +56,12 @@ def test_failing_migration_is_rolled_back(tmp_path):
     assert "a" in table_names(conn)
     assert "b" not in table_names(conn)
     assert conn.execute("SELECT version FROM schema_migrations").fetchall() == [("001_ok.sql",)]
+
+
+def test_corpus_rejects_unknown_fulltext_status():
+    conn = duckdb.connect(":memory:")
+    apply_migrations(conn)
+    conn.execute("INSERT INTO corpus (arxiv_id, subtopic) VALUES ('2306.00978', 'llm_weight_only')")
+    assert conn.execute("SELECT fulltext_status FROM corpus").fetchall() == [("todo",)]
+    with pytest.raises(duckdb.ConstraintException):
+        conn.execute("UPDATE corpus SET fulltext_status = 'pdf'")
